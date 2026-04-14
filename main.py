@@ -18,8 +18,8 @@ app = FastAPI(title="NIT Andhra Load Forecast API")
 # Using a dictionary makes it easy to add 'meter_003' later if needed
 MODELS = {}
 MODEL_FILES = {
-    "meter_001": "meter1.pkl",
-    "meter_002": "meter2.pkl"
+    "meter_001": "model1.pkl",
+    "meter_002": "model2.pkl"
 }
 
 @app.on_event("startup")

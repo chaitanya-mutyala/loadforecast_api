@@ -18,8 +18,8 @@ app = FastAPI(title="NIT Andhra Load Forecast API")
 # Using a dictionary makes it easy to add 'meter_003' later if needed
 MODELS = {}
 MODEL_FILES = {
-    "meter_001": "meter_001_model.pkl",
-    "meter_002": "meter_002_model.pkl"
+    "meter_001": "meter1.pkl",
+    "meter_002": "meter2.pkl"
 }
 
 @app.on_event("startup")
@@ -38,54 +38,62 @@ class CampusStatus(BaseModel):
     meter_id: str  # New field to identify which meter we are talking about
     hour: int          # 0 to 23
     day_of_week: int  # 0 to 6
-    vll_avg: float
-    freq: float
+    quarter_hour:int
     lag_24h: float
     lag_5m: float
     curr_watts: float
 
-# 3. HELPER FUNCTION FOR FEATURE ALIGNMENT
+# 3. FEATURE FORMAT (fix column mismatch too)
 def format_features(status: CampusStatus):
-    now = datetime.datetime.now()
-    # Ensure columns match EXACTLY with your training 'features' list
     return pd.DataFrame([{
         'hour': status.hour,
+        'quarter_hour': status.quarter_hour,
         'day_of_week': status.day_of_week,
-        'VLL_AVG': status.vll_avg,
-        'freq': status.freq,
-        'lag_24h': status.lag_24h,
+        'curr_watts': status.curr_watts,
         'lag_5m': status.lag_5m,
-        'Watts_Total': status.curr_watts 
+        'lag_24h': status.lag_24h
     }])
-
-# 4. PREDICTION ENDPOINT
+def get_manual_forecast(models, input_df):
+    target_names = [f'target_+{i*15}m' for i in range(1, 97)]
+    
+    predictions = []
+    
+    for col in target_names:
+        if col in models:
+            pred = models[col].predict(input_df)[0]
+            predictions.append(pred)
+        else:
+            predictions.append(None)  # safer than np.nan for API
+    
+    return predictions
 @app.post("/predict")
 async def predict_load(status: CampusStatus):
-    # Check if meter exists
+    
     if status.meter_id not in MODELS:
         raise HTTPException(
-            status_code=404, 
-            detail=f"Model for {status.meter_id} not found. Available: {list(MODELS.keys())}"
+            status_code=404,
+            detail=f"Model for {status.meter_id} not found"
         )
     
     try:
         X = format_features(status)
         
-        # Select the correct model from our dictionary
-        model = MODELS[status.meter_id]
-        prediction = model.predict(X)[0]
+        model_dict = MODELS[status.meter_id]  # THIS is now dict of 96 models
+        
+        forecast = get_manual_forecast(model_dict, X)
         
         return {
             "status": "success",
             "meter_id": status.meter_id,
             "timestamp": datetime.datetime.now().isoformat(),
-            "prediction_96_points": prediction.tolist(),
+            "prediction_96_points": forecast,
             "unit": "Watts",
             "resolution": "15 minutes"
         }
+    
     except Exception as e:
         logger.error(f"Prediction error: {e}")
-        raise HTTPException(status_code=500, detail="Internal Server Error during prediction")
+        raise HTTPException(status_code=500, detail="Prediction failed")
 
 @app.get("/health")
 def health_check():
